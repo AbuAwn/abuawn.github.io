@@ -1,0 +1,1782 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eight Queens — Blood Edition | Adnan Bouaouda</title>
+<meta name="description" content="Interactive Eight Queens showcase built after the Blood v0.0.29 native GPU UI remake, with cursor-reactive blood drops, dihedral orbit inspector, and a didactic Scala vs. Blood comparison.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#111113;
+  --surface:#18181b;
+  --surface-2:#1f1f24;
+  --surface-sel:#211618;
+  --border:#27272a;
+  --border-hi:#3f3f46;
+  --text:#f4f4f5;
+  --muted:#a1a1aa;
+  --subtle:#71717a;
+  --accent:#dc2626;
+  --accent-hi:#ef4444;
+  --accent-soft:#f87171;
+  --accent-deep:#991b1b;
+  --ok-bg:rgba(34,197,94,.14);
+  --ok-fg:#4ade80;
+  --ok-bd:rgba(34,197,94,.32);
+  --radius-card:14px;
+  --radius-sm:9px;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  min-height:100vh;
+  overflow-x:hidden;
+  -webkit-font-smoothing:antialiased;
+  line-height:1.45;
+}
+body.ar{
+  font-family:'Cairo','Inter',sans-serif;
+  direction:rtl;
+}
+body.ar code, body.ar pre, body.ar .mono, body.ar .board-coords, body.ar .perm-row{
+  direction:ltr;
+  unicode-bidi:embed;
+}
+
+/* Global cursor-reactive blood overlay canvas */
+#blood-canvas{
+  position:fixed;
+  inset:0;
+  width:100%;
+  height:100%;
+  pointer-events:none;
+  z-index:40;
+}
+
+/* Top nav */
+.topbar{
+  max-width:1100px;
+  margin:0 auto;
+  padding:16px 24px 0;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  position:relative;
+  z-index:20;
+  flex-wrap:wrap;
+}
+.back-link{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  color:var(--muted);
+  text-decoration:none;
+  font-size:13px;
+  font-weight:500;
+  padding:6px 11px;
+  border-radius:8px;
+  border:1px solid var(--border);
+  background:var(--surface);
+  transition:color .15s,border-color .15s,background .15s;
+}
+.back-link:hover{color:var(--text);border-color:var(--border-hi);background:#202026}
+.topbar-right{display:flex;align-items:center;gap:8px}
+.lang-pills{
+  display:inline-flex;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:9px;
+  padding:2px;
+  gap:2px;
+}
+.lang-pill{
+  border:0;
+  background:transparent;
+  color:var(--muted);
+  font-size:12px;
+  font-weight:600;
+  padding:4px 9px;
+  border-radius:7px;
+  cursor:pointer;
+  transition:all .15s;
+  font-family:inherit;
+}
+.lang-pill.active{background:#27272a;color:var(--text)}
+.lang-pill:hover:not(.active){color:var(--text)}
+
+/* Main container */
+.app{
+  max-width:1100px;
+  margin:0 auto;
+  padding:20px 24px 64px;
+  position:relative;
+  z-index:10;
+}
+
+/* Header + progress bar (signature checklist.blood look) */
+.app-header{
+  position:relative;
+  margin-bottom:22px;
+}
+.head-row{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:16px;
+  flex-wrap:wrap;
+  margin-bottom:11px;
+}
+.head-title{
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+.head-title h1{
+  font-size:clamp(22px,3vw,28px);
+  font-weight:700;
+  letter-spacing:-.025em;
+  color:var(--text);
+}
+.edition-pill{
+  font-size:11px;
+  font-weight:600;
+  color:var(--accent-soft);
+  background:rgba(220,38,38,.14);
+  border:1px solid rgba(220,38,38,.34);
+  padding:2px 8px;
+  border-radius:999px;
+  font-family:'JetBrains Mono',monospace;
+}
+.head-count{
+  font-size:13px;
+  font-weight:500;
+  color:var(--muted);
+  font-family:'JetBrains Mono',monospace;
+}
+.progress-track{
+  width:100%;
+  height:6px;
+  border-radius:999px;
+  background:#232329;
+  overflow:hidden;
+  position:relative;
+}
+.progress-fill{
+  height:100%;
+  width:8.33%;
+  border-radius:999px;
+  background:linear-gradient(90deg,#991b1b,#dc2626,#ef4444);
+  transition:width .42s cubic-bezier(.22,1.25,.36,1);
+}
+/* Hanging drips anchor strip right below progress bar */
+.drip-anchor-host{
+  position:relative;
+  height:28px;
+  width:100%;
+  pointer-events:none;
+}
+#drip-canvas{
+  position:absolute;
+  top:-4px;
+  left:-10px;
+  width:calc(100% + 20px);
+  height:110px;
+  pointer-events:none;
+  z-index:15;
+}
+
+/* Stage layout: 4x3 grid + inspector */
+.stage{
+  display:grid;
+  grid-template-columns:1fr 318px;
+  gap:20px;
+  align-items:start;
+}
+@media(max-width:940px){
+  .stage{grid-template-columns:1fr}
+}
+
+.grid-wrap{display:flex;flex-direction:column;gap:12px}
+.board-grid{
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:12px;
+}
+@media(max-width:640px){
+  .board-grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:400px){
+  .board-grid{grid-template-columns:repeat(2,1fr);gap:8px}
+}
+
+.mini-card{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius-card);
+  padding:10px;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  cursor:pointer;
+  transition:border-color .16s,background .16s,transform .18s cubic-bezier(.22,1.3,.36,1);
+  user-select:none;
+  text-align:left;
+}
+.mini-card:hover{
+  background:#202026;
+  border-color:var(--border-hi);
+  transform:translateY(-2px);
+}
+.mini-card.selected{
+  background:var(--surface-sel);
+  border-color:var(--accent);
+  box-shadow:0 0 0 1px rgba(220,38,38,.35),0 10px 26px rgba(220,38,38,.12);
+}
+.board-frame{
+  width:100%;
+  aspect-ratio:1/1;
+  border-radius:7px;
+  overflow:hidden;
+  border:1px solid var(--border);
+  background:#1c1c22;
+}
+.mini-card.selected .board-frame{border-color:rgba(220,38,38,.5)}
+.mini-card svg{display:block;width:100%;height:100%}
+.cap-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  font-size:12px;
+}
+.cap-num{font-weight:600;color:var(--muted)}
+.mini-card.selected .cap-num{color:var(--text)}
+.cap-meta{
+  font-family:'JetBrains Mono',monospace;
+  font-size:10.5px;
+  color:var(--subtle);
+}
+.cap-meta.sym{color:var(--accent-soft);font-weight:600}
+.perm-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  font-family:'JetBrains Mono',monospace;
+  font-size:10.5px;
+  color:var(--subtle);
+}
+.sel-dot{
+  width:6px;height:6px;border-radius:999px;background:#3f3f46;
+  transition:background .15s,box-shadow .15s;
+}
+.mini-card.selected .sel-dot{
+  background:var(--accent);
+  box-shadow:0 0 8px rgba(239,68,68,.85);
+}
+.foot-note{
+  font-family:'JetBrains Mono',monospace;
+  font-size:11.5px;
+  color:var(--subtle);
+  padding:2px 2px 0;
+}
+
+/* Inspector sidebar */
+.inspector{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  position:sticky;
+  top:16px;
+}
+@media(max-width:940px){.inspector{position:static}}
+
+.card{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius-card);
+}
+.preview-card{padding:14px;display:flex;flex-direction:column;gap:10px}
+.preview-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.preview-head h2{
+  font-size:15px;
+  font-weight:600;
+  color:var(--text);
+}
+.badge{
+  font-size:11px;
+  font-weight:600;
+  padding:2px 8px;
+  border-radius:999px;
+  font-family:'JetBrains Mono',monospace;
+  white-space:nowrap;
+}
+.badge-neutral{background:#27272a;color:#d4d4d8;border:1px solid #3f3f46}
+.badge-accent{background:rgba(220,38,38,.16);color:#fca5a5;border:1px solid rgba(220,38,38,.42)}
+.badge-ok{background:var(--ok-bg);color:var(--ok-fg);border:1px solid var(--ok-bd)}
+
+.big-board-wrap{
+  display:grid;
+  grid-template-columns:14px 1fr;
+  gap:4px;
+  align-items:stretch;
+  direction:ltr;
+}
+.rank-axis{
+  display:grid;
+  grid-template-rows:repeat(8,1fr);
+  align-items:center;
+  justify-items:center;
+  font-family:'JetBrains Mono',monospace;
+  font-size:9.5px;
+  color:var(--subtle);
+}
+.big-board-frame{
+  aspect-ratio:1/1;
+  width:100%;
+  border-radius:9px;
+  overflow:hidden;
+  border:1px solid rgba(220,38,38,.42);
+  background:#21191c;
+  position:relative;
+  cursor:crosshair;
+}
+.big-board-frame svg{display:block;width:100%;height:100%}
+.file-axis{
+  display:grid;
+  grid-template-columns:14px repeat(8,1fr);
+  gap:4px;
+  font-family:'JetBrains Mono',monospace;
+  font-size:9.5px;
+  color:var(--subtle);
+  text-align:center;
+  margin-top:-5px;
+  direction:ltr;
+}
+
+/* Orbit strip */
+.orbit-strip{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  font-family:'JetBrains Mono',monospace;
+  font-size:10.5px;
+  color:var(--subtle);
+  direction:ltr;
+}
+.orbit-pills{display:flex;gap:4px;align-items:center;flex:1;justify-content:center}
+.orbit-pill{
+  height:6px;
+  width:14px;
+  border-radius:999px;
+  border:0;
+  padding:0;
+  background:#52525b;
+  cursor:pointer;
+  transition:width .22s cubic-bezier(.22,1.3,.36,1),background .15s,opacity .15s;
+}
+.orbit-pill.dup{background:#27272a;opacity:.7}
+.orbit-pill.active{width:24px;background:var(--accent);box-shadow:0 0 8px rgba(239,68,68,.7)}
+.orbit-pill:hover:not(.active){background:#a1a1aa}
+
+.coords-box{display:flex;flex-direction:column;gap:3px}
+.vec-row{display:flex;align-items:center;justify-content:space-between;gap:8px;direction:ltr}
+.mono{font-family:'JetBrains Mono',monospace}
+.vec-txt{font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--muted)}
+.alg-txt{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:var(--subtle);direction:ltr}
+.hover-info{font-size:11px;color:var(--subtle);min-height:16px}
+.hover-info.hi{color:var(--accent-soft);font-weight:500}
+
+/* Controls card (exact checklist.blood style) */
+.controls-card{overflow:hidden}
+.ctrl-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:10px 14px;
+  gap:12px;
+}
+.ctrl-divider{height:1px;background:var(--border)}
+.ctrl-label{font-size:13px;font-weight:500;color:var(--text);cursor:pointer;user-select:none}
+
+/* Segmented control */
+.segments{
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  width:100%;
+  background:#111113;
+  border:1px solid var(--border);
+  border-radius:9px;
+  padding:3px;
+  gap:3px;
+  direction:ltr;
+}
+.seg-btn{
+  border:0;
+  background:transparent;
+  color:var(--muted);
+  font-family:'JetBrains Mono',monospace;
+  font-size:12px;
+  font-weight:600;
+  padding:6px 0;
+  border-radius:7px;
+  cursor:pointer;
+  transition:background .15s,color .15s;
+}
+.seg-btn.active{background:#27272a;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.4)}
+.seg-btn:hover:not(.active){color:var(--text)}
+
+/* Switch toggle (checklist.blood signature red switch) */
+.switch{
+  position:relative;
+  width:40px;
+  height:22px;
+  flex-shrink:0;
+  display:inline-block;
+}
+.switch input{opacity:0;width:0;height:0}
+.slider{
+  position:absolute;
+  inset:0;
+  background:#3f3f46;
+  border-radius:999px;
+  cursor:pointer;
+  transition:background .2s ease;
+}
+.slider::before{
+  content:'';
+  position:absolute;
+  width:18px;height:18px;
+  left:2px;top:2px;
+  border-radius:999px;
+  background:#ffffff;
+  box-shadow:0 1px 3px rgba(0,0,0,.35);
+  transition:transform .22s cubic-bezier(.22,1.35,.36,1);
+}
+.switch input:checked + .slider{background:var(--accent)}
+.switch input:checked + .slider::before{transform:translateX(18px)}
+
+/* Action buttons */
+.actions{
+  display:grid;
+  grid-template-columns:auto 1fr;
+  gap:10px;
+}
+.btn{
+  border:1px solid transparent;
+  border-radius:10px;
+  padding:11px 16px;
+  font-size:13.5px;
+  font-weight:600;
+  cursor:pointer;
+  font-family:inherit;
+  transition:background .15s,transform .1s,opacity .15s,border-color .15s;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  text-decoration:none;
+}
+.btn:active:not(:disabled){transform:scale(.98)}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover:not(:disabled){background:var(--accent-hi)}
+.btn-secondary{background:#27272a;color:var(--text);border-color:#3f3f46}
+.btn-secondary:hover:not(:disabled){background:#323238}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+
+.kbd-hint{
+  font-family:'JetBrains Mono',monospace;
+  font-size:10.5px;
+  color:var(--subtle);
+  text-align:center;
+}
+.kbd-hint kbd{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:4px;
+  padding:1px 5px;
+  color:var(--muted);
+}
+
+/* Didactic comparison section */
+.compare{
+  margin-top:44px;
+  padding-top:34px;
+  border-top:1px solid var(--border);
+  display:flex;
+  flex-direction:column;
+  gap:22px;
+}
+.compare-head h2{
+  font-size:clamp(19px,2.6vw,24px);
+  font-weight:700;
+  letter-spacing:-.02em;
+  margin-bottom:6px;
+}
+.compare-head p{
+  color:var(--muted);
+  font-size:14px;
+  max-width:740px;
+}
+.table-card{overflow-x:auto}
+table.cmp{
+  width:100%;
+  border-collapse:collapse;
+  font-size:13px;
+}
+table.cmp th, table.cmp td{
+  text-align:left;
+  padding:11px 14px;
+  border-bottom:1px solid var(--border);
+  vertical-align:top;
+}
+body.ar table.cmp th, body.ar table.cmp td{text-align:right}
+table.cmp th{
+  font-size:11.5px;
+  text-transform:uppercase;
+  letter-spacing:.06em;
+  color:var(--muted);
+  background:#151518;
+}
+table.cmp tr:last-child td{border-bottom:0}
+table.cmp td:first-child{font-weight:600;color:var(--text);white-space:nowrap}
+table.cmp td{color:#d4d4d8}
+.col-blood{color:#fca5a5}
+.col-scala{color:#e4e4e7}
+
+/* Interactive code tabs */
+.code-tabs{
+  display:flex;
+  gap:6px;
+  flex-wrap:wrap;
+}
+.code-tab{
+  background:var(--surface);
+  border:1px solid var(--border);
+  color:var(--muted);
+  font-size:12.5px;
+  font-weight:600;
+  padding:7px 13px;
+  border-radius:9px;
+  cursor:pointer;
+  font-family:inherit;
+  transition:all .15s;
+}
+.code-tab.active{background:rgba(220,38,38,.14);border-color:rgba(220,38,38,.45);color:#fca5a5}
+.code-tab:hover:not(.active){color:var(--text);border-color:var(--border-hi)}
+
+.code-pair{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:14px;
+}
+@media(max-width:780px){.code-pair{grid-template-columns:1fr}}
+.code-box{
+  background:#0d0d10;
+  border:1px solid var(--border);
+  border-radius:12px;
+  overflow:hidden;
+  direction:ltr;
+}
+.code-box-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:8px 13px;
+  background:#151519;
+  border-bottom:1px solid var(--border);
+  font-size:12px;
+  font-weight:600;
+}
+.code-box-head .file{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--subtle);font-weight:400}
+.code-box pre{
+  padding:13px 14px;
+  overflow-x:auto;
+  font-family:'JetBrains Mono',monospace;
+  font-size:11.5px;
+  line-height:1.58;
+  color:#e4e4e7;
+}
+.code-note{
+  padding:10px 14px;
+  background:#141418;
+  border-top:1px solid var(--border);
+  font-size:12px;
+  color:var(--muted);
+  direction:ltr;
+}
+body.ar .code-note{direction:rtl}
+
+.lessons{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:12px;
+}
+@media(max-width:820px){.lessons{grid-template-columns:1fr}}
+.lesson-card{padding:15px}
+.lesson-card h3{font-size:13.5px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:7px}
+.lesson-num{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:20px;height:20px;border-radius:6px;
+  background:rgba(220,38,38,.18);color:#fca5a5;
+  font-family:'JetBrains Mono',monospace;font-size:11px;flex-shrink:0;
+}
+.lesson-card p{font-size:12.5px;color:var(--muted);line-height:1.52}
+.lesson-card code{
+  font-family:'JetBrains Mono',monospace;
+  font-size:11px;
+  background:#232329;
+  color:#f4f4f5;
+  padding:1px 4px;
+  border-radius:4px;
+}
+
+.cta-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  padding:18px 20px;
+  flex-wrap:wrap;
+}
+.cta-bar p{font-size:13px;color:var(--muted);max-width:560px}
+.cta-btns{display:flex;gap:10px;flex-wrap:wrap}
+
+footer{
+  max-width:1100px;
+  margin:0 auto;
+  padding:0 24px 32px;
+  text-align:center;
+  font-size:12px;
+  color:var(--subtle);
+}
+</style>
+</head>
+<body>
+
+<canvas id="blood-canvas"></canvas>
+
+<header class="topbar">
+  <a href="../../projects.html" class="back-link">
+    <span aria-hidden="true">←</span>
+    <span data-i18n="back">Proyectos</span>
+  </a>
+  <div class="topbar-right">
+    <a href="https://github.com/AbuAwn/EightQueens" target="_blank" rel="noopener" class="back-link">
+      GitHub ↗
+    </a>
+    <div class="lang-pills" role="group" aria-label="Language">
+      <button class="lang-pill active" data-lang="es">ES</button>
+      <button class="lang-pill" data-lang="en">EN</button>
+      <button class="lang-pill" data-lang="ar">عربي</button>
+    </div>
+  </div>
+</header>
+
+<main class="app">
+  <section class="app-header">
+    <div class="head-row">
+      <div class="head-title">
+        <h1>Eight Queens</h1>
+        <span class="edition-pill">Blood v0.0.29 UI</span>
+      </div>
+      <div class="head-count" id="head-count">11×8 + 1×4 = 92 · 1 of 12</div>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+    <div class="drip-anchor-host">
+      <canvas id="drip-canvas"></canvas>
+    </div>
+  </section>
+
+  <section class="stage">
+    <div class="grid-wrap">
+      <div class="board-grid" id="board-grid"></div>
+      <p class="foot-note" data-i18n="footNote">Mueve el cursor por las gotas o haz clic en cualquier tablero para inspeccionar y salpicar.</p>
+    </div>
+
+    <aside class="inspector">
+      <div class="card preview-card">
+        <div class="preview-head">
+          <h2 id="preview-title">Solution #1</h2>
+          <span class="badge badge-neutral" id="orbit-badge">8 variants</span>
+        </div>
+
+        <div class="big-board-wrap">
+          <div class="rank-axis" id="rank-axis"></div>
+          <div class="big-board-frame" id="big-board-frame"></div>
+        </div>
+        <div class="file-axis" id="file-axis"></div>
+
+        <div class="orbit-strip">
+          <span data-i18n="orbitLabel">Orbit:</span>
+          <div class="orbit-pills" id="orbit-pills"></div>
+          <span id="orbit-count">8/8</span>
+        </div>
+
+        <div class="coords-box">
+          <div class="vec-row">
+            <span class="vec-txt" id="vec-txt">[1, 5, 8, 6, 3, 7, 2, 4]</span>
+            <span class="badge badge-ok" id="valid-badge">valid</span>
+          </div>
+          <div class="alg-txt" id="alg-txt">a1 b5 c8 d6 e3 f7 g2 h4</div>
+          <div class="hover-info" id="hover-info">Pasa el ratón por una reina para aislar sus rayos</div>
+        </div>
+      </div>
+
+      <div class="card controls-card">
+        <div class="ctrl-row">
+          <div class="segments" id="rot-segments">
+            <button class="seg-btn active" data-rot="0">0°</button>
+            <button class="seg-btn" data-rot="1">90°</button>
+            <button class="seg-btn" data-rot="2">180°</button>
+            <button class="seg-btn" data-rot="3">270°</button>
+          </div>
+        </div>
+        <div class="ctrl-divider"></div>
+        <div class="ctrl-row">
+          <label class="ctrl-label" for="sw-flip" data-i18n="lblFlip">Voltear horizontalmente</label>
+          <label class="switch"><input type="checkbox" id="sw-flip"><span class="slider"></span></label>
+        </div>
+        <div class="ctrl-divider"></div>
+        <div class="ctrl-row">
+          <label class="ctrl-label" for="sw-rays" data-i18n="lblRays">Mostrar líneas de ataque</label>
+          <label class="switch"><input type="checkbox" id="sw-rays" checked><span class="slider"></span></label>
+        </div>
+        <div class="ctrl-divider"></div>
+        <div class="ctrl-row">
+          <label class="ctrl-label" for="sw-crimson" data-i18n="lblCrimson">Reinas carmesí</label>
+          <label class="switch"><input type="checkbox" id="sw-crimson" checked><span class="slider"></span></label>
+        </div>
+        <div class="ctrl-divider"></div>
+        <div class="ctrl-row">
+          <label class="ctrl-label" for="sw-blood" data-i18n="lblBlood">Gotas de sangre</label>
+          <label class="switch"><input type="checkbox" id="sw-blood" checked><span class="slider"></span></label>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-secondary" id="reset-btn" disabled data-i18n="btnReset">Reiniciar</button>
+        <button class="btn btn-primary" id="next-btn" data-i18n="btnNext">Siguiente solución</button>
+      </div>
+      <div class="kbd-hint" data-i18n="kbdHint">
+        Teclas: <kbd>←</kbd> <kbd>→</kbd> navegar · <kbd>R</kbd> rotar · <kbd>F</kbd> voltear · <kbd>B</kbd> sangre
+      </div>
+    </aside>
+  </section>
+
+  <!-- Didactic Scala vs. Blood section -->
+  <section class="compare">
+    <div class="compare-head">
+      <h2 data-i18n="cmpTitle">Scala vs. Blood: comparativa didáctica</h2>
+      <p data-i18n="cmpIntro">Esta web reproduce en navegador la estética e interacción exacta de la versión nativa en Blood (Metal GPU) del repositorio AbuAwn/EightQueens, comparada lado a lado con la versión original en Scala 2.13 + Processing.</p>
+    </div>
+
+    <div class="card table-card">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th data-i18n="thAspect">Aspecto</th>
+            <th>Scala 2.13 + Processing</th>
+            <th>Blood v0.0.29</th>
+          </tr>
+        </thead>
+        <tbody id="cmp-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="code-tabs" id="code-tabs">
+      <button class="code-tab active" data-tab="rotate" data-i18n="tabRotate">Rotación 90°</button>
+      <button class="code-tab" data-tab="validate" data-i18n="tabValidate">Validar solución</button>
+      <button class="code-tab" data-tab="search" data-i18n="tabSearch">Búsqueda (92 soluciones)</button>
+    </div>
+
+    <div class="code-pair">
+      <div class="code-box">
+        <div class="code-box-head">
+          <span class="col-scala">Scala 2.13</span>
+          <span class="file" id="scala-file">src/main/scala/Main.scala</span>
+        </div>
+        <pre id="scala-code"></pre>
+        <div class="code-note" id="scala-note"></div>
+      </div>
+      <div class="code-box">
+        <div class="code-box-head">
+          <span class="col-blood">Blood v0.0.29</span>
+          <span class="file" id="blood-file">blood/queens.blood</span>
+        </div>
+        <pre id="blood-code"></pre>
+        <div class="code-note" id="blood-note"></div>
+      </div>
+    </div>
+
+    <div class="lessons" id="lessons-grid"></div>
+
+    <div class="card cta-bar">
+      <p data-i18n="ctaText">¿Quieres compilar y ejecutar la versión nativa con Metal GPU (1.7 MB, sin GC ni JVM)? Todo el código fuente en Blood, tests y comparativa completa están en GitHub.</p>
+      <div class="cta-btns">
+        <a href="https://github.com/AbuAwn/EightQueens" target="_blank" rel="noopener" class="btn btn-secondary" data-i18n="ctaRepo">Ver repositorio ↗</a>
+        <a href="https://github.com/AbuAwn/EightQueens/pull/2" target="_blank" rel="noopener" class="btn btn-primary" data-i18n="ctaBlood">Ver variante Blood ↗</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>© 2026 Adnan Bouaouda Arafa · Eight Queens (Scala &amp; Blood Showcase)</p>
+</footer>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ── 1. Pure Eight Queens Solver (identical math to queens.blood & Main.scala) ── */
+  const FILES = ['a','b','c','d','e','f','g','h'];
+
+  function isSolution(cols) {
+    for (let i = 0; i < 8; i++) {
+      const ri = cols[i];
+      if (ri < 1 || ri > 8) return false;
+      for (let j = i + 1; j < 8; j++) {
+        const rj = cols[j];
+        if (ri === rj) return false;
+        const dc = j - i;
+        const dr = rj - ri;
+        if (dr === dc || dr === -dc) return false;
+      }
+    }
+    return true;
+  }
+
+  function sameBoard(a, b) {
+    for (let i = 0; i < 8; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
+  function rotate90(b) {
+    const out = new Array(8).fill(0);
+    for (let i = 0; i < 8; i++) out[8 - b[i]] = i + 1;
+    return out;
+  }
+
+  function rotateN(b, n) {
+    let cur = b.slice();
+    const steps = ((n % 4) + 4) % 4;
+    for (let i = 0; i < steps; i++) cur = rotate90(cur);
+    return cur;
+  }
+
+  function flipBoard(b) {
+    const out = new Array(8);
+    for (let i = 0; i < 8; i++) out[i] = b[7 - i];
+    return out;
+  }
+
+  function transformBoard(b, rot, flipped) {
+    const r = rotateN(b, rot);
+    return flipped ? flipBoard(r) : r;
+  }
+
+  function equivalents(b) {
+    const r1 = rotate90(b);
+    const r2 = rotate90(r1);
+    const r3 = rotate90(r2);
+    const f0 = flipBoard(b);
+    const f1 = rotate90(f0);
+    const f2 = rotate90(f1);
+    const f3 = rotate90(f2);
+    return [r1, r2, r3, f0, f1, f2, f3];
+  }
+
+  function isEquivalent(a, b) {
+    if (sameBoard(a, b)) return true;
+    return equivalents(b).some(e => sameBoard(a, e));
+  }
+
+  function orbitSize(b) {
+    const seen = [b];
+    for (const e of equivalents(b)) {
+      if (!seen.some(s => sameBoard(s, e))) seen.push(e);
+    }
+    return seen.length;
+  }
+
+  function isRot180Sym(b) {
+    return sameBoard(rotateN(b, 2), b);
+  }
+
+  function allSolutions() {
+    const out = [];
+    const cur = new Array(8).fill(0);
+    const usedR = new Array(8).fill(false);
+    const usedD1 = new Array(15).fill(false);
+    const usedD2 = new Array(15).fill(false);
+    (function bt(col) {
+      if (col === 8) { out.push(cur.slice()); return; }
+      for (let row = 0; row < 8; row++) {
+        const d1 = row + 7 - col;
+        const d2 = row + col;
+        if (!usedR[row] && !usedD1[d1] && !usedD2[d2]) {
+          cur[col] = row + 1;
+          usedR[row] = usedD1[d1] = usedD2[d2] = true;
+          bt(col + 1);
+          usedR[row] = usedD1[d1] = usedD2[d2] = false;
+        }
+      }
+    })(0);
+    return out;
+  }
+
+  function fundamentalSolutions() {
+    const fund = [];
+    for (const sol of allSolutions()) {
+      if (!fund.some(f => isEquivalent(sol, f))) fund.push(sol);
+    }
+    return fund;
+  }
+
+  const FUNDAMENTALS = fundamentalSolutions();
+  const ORBIT_SIZES = FUNDAMENTALS.map(orbitSize);
+
+  /* ── 2. i18n copy (ES / EN / AR) ── */
+  const I18N = {
+    es: {
+      back: 'Proyectos',
+      footNote: 'Mueve el cursor por las gotas o haz clic en cualquier tablero para inspeccionar y salpicar.',
+      orbitLabel: 'Órbita:',
+      lblFlip: 'Voltear horizontalmente',
+      lblRays: 'Mostrar líneas de ataque',
+      lblCrimson: 'Reinas carmesí',
+      lblBlood: 'Gotas de sangre',
+      btnReset: 'Reiniciar',
+      btnNext: 'Siguiente solución',
+      kbdHint: 'Teclas: <kbd>←</kbd> <kbd>→</kbd> navegar · <kbd>R</kbd> rotar · <kbd>F</kbd> voltear · <kbd>B</kbd> sangre',
+      solution: n => `Solución #${n}`,
+      variants: n => n === 4 ? '180° · 4 var' : '8 variantes',
+      miniMeta: sym => sym ? '180° · 4' : '8 var',
+      hoverHint: 'Pasa el ratón por una reina para aislar sus rayos',
+      hoverQueen: (sq) => `Reina en ${sq} · 0 ataques`,
+      symMatch: 'Coincide con la orientación base (simétrica)',
+      valid: 'válida',
+      cmpTitle: 'Scala vs. Blood: comparativa didáctica',
+      cmpIntro: 'Esta página reproduce en el navegador la estética e interacción exacta de la versión nativa en Blood (Metal GPU) del repositorio AbuAwn/EightQueens, comparada lado a lado con la versión original en Scala 2.13 + Processing.',
+      thAspect: 'Aspecto',
+      tabRotate: 'Rotación 90°',
+      tabValidate: 'Validar solución',
+      tabSearch: 'Búsqueda (92 soluciones)',
+      ctaText: '¿Quieres compilar y ejecutar la versión nativa con Metal GPU (1.7 MB, sin GC ni JVM)? Todo el código fuente en Blood, tests y comparativa completa están en GitHub.',
+      ctaRepo: 'Ver repositorio ↗',
+      ctaBlood: 'Ver variante Blood ↗',
+      rows: [
+        ['Ejecución y salida', 'Bytecode JVM (sbt + core.jar, 1.0 MB)', 'Binario nativo LLVM (1.7 MB, sin GC ni VM)'],
+        ['Memoria', 'Recolector de basura (JVM)', 'Ownership en compilación (Copy / mut / move)'],
+        ['Tablero', 'List[Int] (nodos enlazados en heap)', 'Board { cols: [u8; 8] } (8 bytes en stack)'],
+        ['Algoritmo', 'Filtra las 8! = 40.320 permutaciones', 'Backtracking con arrays de ocupación'],
+        ['Overflow entero', 'Envuelve en silencio en JVM', 'Verificado por defecto; exige @overflow(wrap)'],
+        ['Gráficos', 'Processing noLoop() + 3 imágenes raster', 'UI GPU retenida (ui + Metal), 100% vectorial'],
+        ['Tests', 'Sin tests incluidos', '7 tests (blood test) + lint limpio'],
+        ['Líneas de código', 'Main.scala: 84 líneas', 'queens.blood: 245 · main.blood: 1.051'],
+      ],
+      lessons: [
+        ['Fila duplicada en Scala', 'En <code>Main.scala</code> línea 73 se repetía <code>(0 to 3).map((_, 2))</code>, dibujando 16 tableros. En Blood los bucles <code>0..3 × 0..4</code> dibujan exactamente 12.'],
+        ['Límite GPU CTX_TRIS = 128', 'Las 64 casillas ocupaban 128 triángulos y ocultaban las reinas. Pasar las casillas a quads <code>v.rect</code> dejó las 8 reinas en 56/128 con test <code>c.dropped() == 0</code>.'],
+        ['Overflow explícito', 'Al crear el PRNG de las gotas de sangre, <code>blood lint</code> exigió anotar <code>@overflow(wrap)</code> en <code>next_rand</code> para hacer explícita la multiplicación modular.'],
+      ],
+    },
+    en: {
+      back: 'Projects',
+      footNote: 'Move your cursor across the drips or click any board to inspect & splash.',
+      orbitLabel: 'Orbit:',
+      lblFlip: 'Flip horizontally',
+      lblRays: 'Show attack lines',
+      lblCrimson: 'Crimson queens',
+      lblBlood: 'Blood drops',
+      btnReset: 'Reset',
+      btnNext: 'Next solution',
+      kbdHint: 'Keys: <kbd>←</kbd> <kbd>→</kbd> navigate · <kbd>R</kbd> rotate · <kbd>F</kbd> flip · <kbd>B</kbd> blood',
+      solution: n => `Solution #${n}`,
+      variants: n => n === 4 ? '180° · 4 var' : '8 variants',
+      miniMeta: sym => sym ? '180° · 4' : '8 var',
+      hoverHint: 'Hover any queen to isolate its rays',
+      hoverQueen: (sq) => `Queen on ${sq} · 0 attacks`,
+      symMatch: 'Matches base orientation (symmetric)',
+      valid: 'valid',
+      cmpTitle: 'Scala vs. Blood: a didactic comparison',
+      cmpIntro: 'This interactive page mirrors the exact aesthetic and controls of the native Blood (Metal GPU) remake in AbuAwn/EightQueens, contrasted side by side with the original Scala 2.13 + Processing implementation.',
+      thAspect: 'Aspect',
+      tabRotate: 'Rotate 90°',
+      tabValidate: 'Validate board',
+      tabSearch: 'Search (92 solutions)',
+      ctaText: 'Want to build and run the native Metal GPU binary (1.7 MB, no GC or JVM)? The full Blood source, tests, and comparison are on GitHub.',
+      ctaRepo: 'View repo ↗',
+      ctaBlood: 'View Blood variant ↗',
+      rows: [
+        ['Runtime & output', 'JVM bytecode (sbt + core.jar, 1.0 MB)', 'Native LLVM binary (1.7 MB, no GC or VM)'],
+        ['Memory safety', 'Garbage collector (JVM)', 'Compile-time ownership (Copy / mut / move)'],
+        ['Board type', 'List[Int] (heap-allocated linked list)', 'Board { cols: [u8; 8] } (8-byte stack struct)'],
+        ['Algorithm', 'Scans all 8! = 40,320 permutations', 'Backtracking with occupancy arrays'],
+        ['Integer overflow', 'Wraps silently on JVM', 'Checked by default; opt in via @overflow(wrap)'],
+        ['Graphics', 'Processing noLoop() + 3 raster images', 'Retained GPU UI (ui + Metal), pure vector'],
+        ['Tests', 'No built-in tests', '7 built-in tests (blood test) + clean lint'],
+        ['Lines of code', 'Main.scala: 84 lines', 'queens.blood: 245 · main.blood: 1,051'],
+      ],
+      lessons: [
+        ['Duplicate row in Scala', 'Line 73 of <code>Main.scala</code> repeated <code>(0 to 3).map((_, 2))</code>, drawing 16 boards. Nested <code>0..3 × 0..4</code> loops in Blood draw exactly 12.'],
+        ['GPU budget CTX_TRIS = 128', 'Drawing 64 squares used all 128 triangles and dropped the queens. Moving tiles to <code>v.rect</code> quads left 8 queens at 56/128, locked with <code>c.dropped() == 0</code>.'],
+        ['Explicit overflow', 'When adding the droplet PRNG, <code>blood lint</code> required <code>@overflow(wrap)</code> on <code>next_rand</code> to make modular wrapping explicit.'],
+      ],
+    },
+    ar: {
+      back: 'المشاريع',
+      footNote: 'حرّك المؤشر قرب القطرات أو انقر على أي لوحة للاستكشاف وإطلاق الرذاذ.',
+      orbitLabel: 'المدار:',
+      lblFlip: 'قلب أفقي',
+      lblRays: 'إظهار خطوط الهجوم',
+      lblCrimson: 'ملكات قرمزية',
+      lblBlood: 'قطرات الدم',
+      btnReset: 'إعادة ضبط',
+      btnNext: 'الحل التالي',
+      kbdHint: 'المفاتيح: <kbd>←</kbd> <kbd>→</kbd> للتنقل · <kbd>R</kbd> للتدوير · <kbd>F</kbd> للقلب · <kbd>B</kbd> للقطرات',
+      solution: n => `الحل #${n}`,
+      variants: n => n === 4 ? 'تماثل 180° · 4' : '8 متغيرات',
+      miniMeta: sym => sym ? '180° · 4' : '8 متغيرات',
+      hoverHint: 'مرّر المؤشر فوق أي ملكة لعزل خطوط هجومها',
+      hoverQueen: (sq) => `ملكة في ${sq} · 0 تهديدات`,
+      symMatch: 'مطابق للوضعية الأساسية (متماثل)',
+      valid: 'صحيح',
+      cmpTitle: 'مقارنة تعليمية بين Scala و Blood',
+      cmpIntro: 'تعرض هذه الصفحة التفاعلية نفس تصميم وتفاعل النسخة الأصلية المبنية بلغة Blood (عبر Metal GPU) داخل مستودع AbuAwn/EightQueens، مع مقارنة جنبًا إلى جنب مع نسخة Scala 2.13 + Processing الأصلية.',
+      thAspect: 'الجانب',
+      tabRotate: 'التدوير 90°',
+      tabValidate: 'التحقق من الحل',
+      tabSearch: 'البحث (92 حلاً)',
+      ctaText: 'هل تريد بناء النسخة الأصلية وتشغيلها مباشرة على GPU (بحجم 1.7MB دون GC أو JVM)؟ الشيفرة الكاملة والاختبارات والمقارنة متاحة على GitHub.',
+      ctaRepo: 'عرض المستودع ↗',
+      ctaBlood: 'عرض نسخة Blood ↗',
+      rows: [
+        ['التشغيل والمخرجات', 'بايت كود JVM (sbt + core.jar بحجم 1.0 MB)', 'ملف ثنائي أصلي LLVM (1.7 MB بلا GC)'],
+        ['إدارة الذاكرة', 'جامع القمامة (JVM GC)', 'ملكية وقت الترجمة (Copy / mut / move)'],
+        ['تمثيل اللوحة', 'List[Int] (قائمة مترابطة على Heap)', 'Board { cols: [u8; 8] } (8 بايت على Stack)'],
+        ['الخوارزمية', 'فحص جميع التباديل 8! = 40,320', 'تتبع عكسي (Backtracking) بمصفوفات إشغال'],
+        ['الطفح العددي', 'يلتف بصمت في JVM', 'مفحوص افتراضيًا؛ يتطلب @overflow(wrap)'],
+        ['الرسوميات', 'Processing noLoop() + 3 صور نقطية', 'واجهة GPU متجهية بالكامل (ui + Metal)'],
+        ['الاختبارات', 'لا توجد اختبارات مدمجة', '7 اختبارات مدمجة + فحص lint نظيف'],
+        ['عدد الأسطر', 'Main.scala: 84 سطرًا', 'queens.blood: 245 · main.blood: 1,051'],
+      ],
+      lessons: [
+        ['صف مكرر في Scala', 'السطر 73 في <code>Main.scala</code> كان يكرر الصف الثاني فيرسم 16 لوحة. في Blood ترسم الحلقات <code>0..3 × 0..4</code> عدد 12 لوحة بدقة.'],
+        ['حد المثلثات CTX_TRIS = 128', 'كانت المربعات الـ64 تستهلك 128 مثلثًا وتُسقط الملكات. نقل المربعات إلى <code>v.rect</code> أبقى الملكات عند 56/128 مع اختبار <code>c.dropped() == 0</code>.'],
+        ['طفح عددي صريح', 'عند إضافة مولّد العشوائية لقطرات الدم فرض <code>blood lint</code> كتابة <code>@overflow(wrap)</code> لجعل الالتفاف العددي صريحًا.'],
+      ],
+    },
+  };
+
+  const CODE_TABS = {
+    rotate: {
+      scalaFile: 'src/main/scala/Main.scala',
+      bloodFile: 'blood/queens.blood',
+      scala: `def rota(p: List[Int], n: Int = 1): List[Int] = {
+  val ind = List(1, 2, 3, 4, 5, 6, 7, 8)
+  var pR = p
+  def rotar = pR.map(9 - _).zip(ind).map(_.swap).sortBy(_._2).map(_._1)
+  for (i <- 1 to n)
+    pR = rotar
+  pR
+}`,
+      blood: `pub fn rotate_90(b: Board) -> Board {
+    let out: [u8; 8] = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    for i in 0..8u64 {
+        let new_col = (8u8 - b.cols[i]).to_u64()
+        out[new_col] = (i + 1u64).to_u8()
+    }
+    Board { cols: out }
+}`,
+      scalaNote: 'Functional pipeline using map, zip, swap, and sortBy (O(n log n) + temporary lists).',
+      bloodNote: 'Direct O(n) slot placement in an 8-byte stack array with zero heap allocations.',
+    },
+    validate: {
+      scalaFile: 'src/main/scala/Main.scala',
+      bloodFile: 'blood/queens.blood',
+      scala: `def esSolucion(solucion: List[Int]): Boolean = {
+  def n = solucion.length
+  val columnas = (1 to n).toList
+  val seRepiteHorizontal  = solucion == solucion.distinct
+  def proyectaDiagonales1 = solucion.zip(columnas).map(e => e._1 - e._2)
+  val seRepiteDiagonales1 = proyectaDiagonales1 == proyectaDiagonales1.distinct
+  def proyectaDiagonales2 = solucion.zip(columnas).map(e => e._1 + e._2)
+  val seRepiteDiagonales2 = proyectaDiagonales2 == proyectaDiagonales2.distinct
+  seRepiteHorizontal && seRepiteDiagonales1 && seRepiteDiagonales2
+}`,
+      blood: `pub fn is_solution(b: Board) -> bool {
+    for i in 0..8u64 {
+        let ri = b.cols[i].to_i64()
+        if ri < 1 || ri > 8 { return false }
+        for j in (i + 1)..8u64 {
+            let rj = b.cols[j].to_i64()
+            if ri == rj { return false }
+            let dc = j.to_i64() - i.to_i64()
+            let dr = rj - ri
+            if dr == dc || dr == -dc { return false }
+        }
+    }
+    true
+}`,
+      scalaNote: 'Reads like the mathematical definition: distinct rows, distinct r−c, distinct r+c.',
+      bloodNote: 'Early-exits on the first conflict with explicit integer conversions and zero allocation.',
+    },
+    search: {
+      scalaFile: 'src/main/scala/Main.scala',
+      bloodFile: 'blood/queens.blood',
+      scala: `// Generates all 8! = 40,320 permutations, then filters
+var fundamentales = fund(col.permutations.filter(esSolucion(_)).toList)`,
+      blood: `priv fn solve_backtrack(
+    col: u64, mut cur: [u8; 8],
+    mut used_row: [bool; 8], mut used_d1: [bool; 15], mut used_d2: [bool; 15],
+    mut out: Vec<Board>,
+) {
+    if col == 8u64 { out.push(Board { cols: cur }); return }
+    for row in 0..8u64 {
+        let d1 = row + 7u64 - col
+        let d2 = row + col
+        if !used_row[row] && !used_d1[d1] && !used_d2[d2] {
+            cur[col] = (row + 1u64).to_u8()
+            used_row[row] = true; used_d1[d1] = true; used_d2[d2] = true
+            solve_backtrack(col + 1u64, mut cur, mut used_row, mut used_d1, mut used_d2, mut out)
+            used_row[row] = false; used_d1[d1] = false; used_d2[d2] = false
+        }
+    }
+}`,
+      scalaNote: 'Remarkably concise one-liner—great for teaching permutations and filtering.',
+      bloodNote: 'Prunes invalid prefixes immediately; call-site `mut` makes mutation explicit.',
+    },
+  };
+
+  /* ── 3. State ── */
+  const state = {
+    lang: 'es',
+    selected: 0,
+    rot: 0,
+    flipped: false,
+    showRays: true,
+    crimsonQueens: true,
+    bloodFx: true,
+    hoverCol: -1,
+    hoverRow: -1,
+    codeTab: 'rotate',
+  };
+
+  /* ── 4. Vector SVG board renderer (exact Gouraud-style crowns!) ── */
+  function boardSvg(cols, opts) {
+    const {
+      id = 'b',
+      selected = false,
+      showRays = false,
+      crimson = true,
+      detailed = false,
+      hoverCol = -1,
+      hoverRow = -1,
+    } = opts;
+    const sz = 240;
+    const sq = sz / 8;
+    const dark = selected ? '#21191c' : '#1c1c22';
+    const light = selected ? '#3f2e32' : '#34343e';
+
+    const topC = crimson ? '#f87171' : '#ffffff';
+    const midC = crimson ? '#dc2626' : '#e4e4e7';
+    const botC = crimson ? '#991b1b' : '#a1a1aa';
+    const accent = crimson ? '#ffe4e6' : '#dc2626';
+    const focusTop = crimson ? '#ff8585' : '#ffffff';
+
+    const hoverHasQ = hoverCol >= 0 && hoverCol < 8 && hoverRow >= 0 && (8 - cols[hoverCol]) === hoverRow;
+
+    let out = `<svg viewBox="0 0 ${sz} ${sz}" xmlns="http://www.w3.org/2000/svg">`;
+    out += `<defs>
+      <linearGradient id="qg-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${topC}"/>
+        <stop offset="52%" stop-color="${midC}"/>
+        <stop offset="100%" stop-color="${botC}"/>
+      </linearGradient>
+      <linearGradient id="qgf-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${focusTop}"/>
+        <stop offset="52%" stop-color="${crimson ? '#ef4444' : '#f4f4f5'}"/>
+        <stop offset="100%" stop-color="${botC}"/>
+      </linearGradient>
+    </defs>`;
+
+    // Tiles
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const isHov = detailed && r === hoverRow && c === hoverCol;
+        const fill = isHov ? '#5b2128' : ((r + c) % 2 === 0 ? light : dark);
+        out += `<rect x="${c * sq}" y="${r * sq}" width="${sq}" height="${sq}" fill="${fill}"/>`;
+      }
+    }
+
+    // Attack rays
+    if (showRays) {
+      for (let c = 0; c < 8; c++) {
+        const r = 8 - cols[c];
+        const isF = hoverHasQ && c === hoverCol;
+        const cx = (c + 0.5) * sq;
+        const cy = (r + 0.5) * sq;
+        const stroke = isF ? 'rgba(248,113,113,0.82)' : (hoverHasQ ? 'rgba(220,38,38,0.14)' : 'rgba(220,38,38,0.32)');
+        const sw = isF ? 2.1 : 1.0;
+        const dTL = Math.min(cx, cy), dBR = Math.min(sz - cx, sz - cy);
+        const dTR = Math.min(sz - cx, cy), dBL = Math.min(cx, sz - cy);
+        out += `<g stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round">
+          <line x1="0" y1="${cy}" x2="${sz}" y2="${cy}"/>
+          <line x1="${cx}" y1="0" x2="${cx}" y2="${sz}"/>
+          <line x1="${cx - dTL}" y1="${cy - dTL}" x2="${cx + dBR}" y2="${cy + dBR}"/>
+          <line x1="${cx + dTR}" y1="${cy - dTR}" x2="${cx - dBL}" y2="${cy + dBL}"/>
+        </g>`;
+      }
+    }
+
+    // Queens
+    const s = sq * (detailed ? 0.37 : 0.36);
+    for (let c = 0; c < 8; c++) {
+      const r = 8 - cols[c];
+      const cx = (c + 0.5) * sq;
+      const cy = (r + 0.5) * sq;
+      const isF = detailed && hoverHasQ && c === hoverCol;
+      if (isF) {
+        out += `<circle cx="${cx}" cy="${cy}" r="${sq * 0.44}" fill="none" stroke="rgba(239,68,68,0.6)" stroke-width="2.1"/>`;
+      }
+      // Shadow
+      out += `<ellipse cx="${cx}" cy="${cy + s * 0.74}" rx="${s * 0.74}" ry="${s * 0.16}" fill="rgba(0,0,0,0.48)"/>`;
+      // Crown polygon
+      const pts = [
+        [cx - s * 0.76, cy + s * 0.64],
+        [cx + s * 0.76, cy + s * 0.64],
+        [cx + s * 0.56, cy + s * 0.30],
+        [cx + s * 0.80, cy - s * 0.24],
+        [cx + s * 0.88, cy - s * 0.58],
+        [cx + s * 0.30, cy - s * 0.12],
+        [cx,            cy - s * 0.82],
+        [cx - s * 0.30, cy - s * 0.12],
+        [cx - s * 0.88, cy - s * 0.58],
+        [cx - s * 0.80, cy - s * 0.24],
+        [cx - s * 0.56, cy + s * 0.30],
+      ].map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(' ');
+      const rim = detailed ? 'stroke="rgba(12,8,10,0.72)" stroke-width="0.95" stroke-linejoin="round"' : '';
+      out += `<polygon points="${pts}" fill="url(#${isF ? 'qgf' : 'qg'}-${id})" ${rim}/>`;
+      // Band
+      out += `<line x1="${cx - s * 0.56}" y1="${cy + s * 0.42}" x2="${cx + s * 0.56}" y2="${cy + s * 0.42}" stroke="${accent}" stroke-width="${detailed ? 1.8 : 1.2}" stroke-linecap="round"/>`;
+      // Tip pearls
+      const pr = detailed ? s * 0.18 : s * 0.20;
+      out += `<circle cx="${cx - s * 0.88}" cy="${cy - s * 0.58}" r="${pr}" fill="${accent}"/>`;
+      out += `<circle cx="${cx}" cy="${cy - s * 0.82}" r="${pr * 1.15}" fill="${accent}"/>`;
+      out += `<circle cx="${cx + s * 0.88}" cy="${cy - s * 0.58}" r="${pr}" fill="${accent}"/>`;
+      if (detailed) {
+        out += `<circle cx="${cx}" cy="${cy + s * 0.05}" r="${s * 0.11}" fill="${accent}"/>`;
+      }
+    }
+    out += '</svg>';
+    return out;
+  }
+
+  /* ── 5. DOM refs & rendering ── */
+  const elGrid = document.getElementById('board-grid');
+  const elBigFrame = document.getElementById('big-board-frame');
+  const elRankAxis = document.getElementById('rank-axis');
+  const elFileAxis = document.getElementById('file-axis');
+  const elHeadCount = document.getElementById('head-count');
+  const elProgress = document.getElementById('progress-fill');
+  const elPreviewTitle = document.getElementById('preview-title');
+  const elOrbitBadge = document.getElementById('orbit-badge');
+  const elOrbitPills = document.getElementById('orbit-pills');
+  const elOrbitCount = document.getElementById('orbit-count');
+  const elVecTxt = document.getElementById('vec-txt');
+  const elValidBadge = document.getElementById('valid-badge');
+  const elAlgTxt = document.getElementById('alg-txt');
+  const elHoverInfo = document.getElementById('hover-info');
+  const elResetBtn = document.getElementById('reset-btn');
+  const elNextBtn = document.getElementById('next-btn');
+
+  // Build static axes once
+  for (let r = 0; r < 8; r++) {
+    const sp = document.createElement('span');
+    sp.textContent = String(8 - r);
+    elRankAxis.appendChild(sp);
+  }
+  const blank = document.createElement('span');
+  elFileAxis.appendChild(blank);
+  for (let c = 0; c < 8; c++) {
+    const sp = document.createElement('span');
+    sp.textContent = FILES[c];
+    elFileAxis.appendChild(sp);
+  }
+
+  function renderGrid() {
+    const t = I18N[state.lang];
+    elGrid.innerHTML = '';
+    for (let i = 0; i < 12; i++) {
+      const b = FUNDAMENTALS[i];
+      const isSel = state.selected === i;
+      const isSym = ORBIT_SIZES[i] === 4;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'mini-card' + (isSel ? ' selected' : '');
+      card.setAttribute('aria-label', t.solution(i + 1));
+      card.innerHTML = `
+        <div class="board-frame">${boardSvg(b, { id: `m${i}`, selected: isSel, crimson: state.crimsonQueens })}</div>
+        <div class="cap-row">
+          <span class="cap-num">#${i + 1}</span>
+          <span class="cap-meta${isSym ? ' sym' : ''}">${t.miniMeta(isSym)}</span>
+        </div>
+        <div class="perm-row">
+          <span>${b.join('')}</span>
+          <span class="sel-dot"></span>
+        </div>`;
+      card.addEventListener('click', (ev) => {
+        state.selected = i;
+        splash(ev.clientX, ev.clientY, 10);
+        renderApp();
+      });
+      elGrid.appendChild(card);
+    }
+  }
+
+  function renderInspector() {
+    const t = I18N[state.lang];
+    const idx = state.selected;
+    const base = FUNDAMENTALS[idx];
+    const shown = transformBoard(base, state.rot, state.flipped);
+    const uniq = ORBIT_SIZES[idx];
+    const isSym = isRot180Sym(base);
+    const valid = isSolution(shown);
+
+    elHeadCount.textContent = `11×8 + 1×4 = 92 · ${idx + 1} / 12`;
+    elProgress.style.width = `${((idx + 1) / 12) * 100}%`;
+    elPreviewTitle.textContent = t.solution(idx + 1);
+    elOrbitBadge.textContent = t.variants(uniq);
+    elOrbitBadge.className = 'badge ' + (isSym ? 'badge-accent' : 'badge-neutral');
+
+    elBigFrame.innerHTML = boardSvg(shown, {
+      id: 'big',
+      selected: true,
+      showRays: state.showRays,
+      crimson: state.crimsonQueens,
+      detailed: true,
+      hoverCol: state.hoverCol,
+      hoverRow: state.hoverRow,
+    });
+
+    // Orbit pills (clickable!)
+    elOrbitPills.innerHTML = '';
+    const activeSlot = (state.flipped ? 4 : 0) + state.rot;
+    for (let slot = 0; slot < 8; slot++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isDup = slot >= uniq;
+      const isAct = slot === activeSlot;
+      btn.className = 'orbit-pill' + (isAct ? ' active' : (isDup ? ' dup' : ''));
+      btn.title = `${(slot % 4) * 90}°${slot >= 4 ? ' + flip' : ''}`;
+      btn.addEventListener('click', (ev) => {
+        state.rot = slot % 4;
+        state.flipped = slot >= 4;
+        document.getElementById('sw-flip').checked = state.flipped;
+        splash(ev.clientX, ev.clientY, 6);
+        renderInspector();
+      });
+      elOrbitPills.appendChild(btn);
+    }
+    elOrbitCount.textContent = `${uniq}/8`;
+
+    elVecTxt.textContent = `[${shown.join(', ')}]`;
+    elAlgTxt.textContent = shown.map((r, c) => `${FILES[c]}${r}`).join(' ');
+    elValidBadge.textContent = t.valid;
+    elValidBadge.style.display = valid ? 'inline-block' : 'none';
+
+    const hoverHasQ = state.hoverCol >= 0 && state.hoverCol < 8 && (8 - shown[state.hoverCol]) === state.hoverRow;
+    const sameBase = (state.rot !== 0 || state.flipped) && sameBoard(shown, base);
+    if (hoverHasQ) {
+      elHoverInfo.textContent = t.hoverQueen(`${FILES[state.hoverCol]}${8 - state.hoverRow}`);
+      elHoverInfo.className = 'hover-info hi';
+    } else if (sameBase) {
+      elHoverInfo.textContent = t.symMatch;
+      elHoverInfo.className = 'hover-info hi';
+    } else {
+      elHoverInfo.textContent = t.hoverHint;
+      elHoverInfo.className = 'hover-info';
+    }
+
+    document.querySelectorAll('#rot-segments .seg-btn').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.rot) === state.rot);
+    });
+    elResetBtn.disabled = state.rot === 0 && !state.flipped;
+  }
+
+  function renderI18n() {
+    const t = I18N[state.lang];
+    document.documentElement.lang = state.lang;
+    document.body.classList.toggle('ar', state.lang === 'ar');
+    document.querySelectorAll('.lang-pill').forEach(p => {
+      p.classList.toggle('active', p.dataset.lang === state.lang);
+    });
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const k = el.dataset.i18n;
+      if (typeof t[k] === 'string') el.innerHTML = t[k];
+    });
+    const tbody = document.getElementById('cmp-tbody');
+    tbody.innerHTML = t.rows.map(r =>
+      `<tr><td>${r[0]}</td><td class="col-scala">${r[1]}</td><td class="col-blood">${r[2]}</td></tr>`
+    ).join('');
+    const lessons = document.getElementById('lessons-grid');
+    lessons.innerHTML = t.lessons.map((l, i) =>
+      `<div class="card lesson-card"><h3><span class="lesson-num">${i + 1}</span>${l[0]}</h3><p>${l[1]}</p></div>`
+    ).join('');
+    renderCodeTab();
+  }
+
+  function renderCodeTab() {
+    const tab = CODE_TABS[state.codeTab];
+    document.querySelectorAll('.code-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === state.codeTab));
+    document.getElementById('scala-file').textContent = tab.scalaFile;
+    document.getElementById('blood-file').textContent = tab.bloodFile;
+    document.getElementById('scala-code').textContent = tab.scala;
+    document.getElementById('blood-code').textContent = tab.blood;
+    document.getElementById('scala-note').textContent = tab.scalaNote;
+    document.getElementById('blood-note').textContent = tab.bloodNote;
+  }
+
+  function renderApp() {
+    renderGrid();
+    renderInspector();
+  }
+
+  /* ── 6. Controls & keyboard shortcuts ── */
+  document.querySelectorAll('.lang-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.lang = btn.dataset.lang;
+      renderI18n();
+      renderApp();
+    });
+  });
+
+  document.querySelectorAll('#rot-segments .seg-btn').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      state.rot = Number(btn.dataset.rot);
+      splash(ev.clientX, ev.clientY, 6);
+      renderInspector();
+    });
+  });
+
+  document.getElementById('sw-flip').addEventListener('change', (ev) => {
+    state.flipped = ev.target.checked;
+    renderInspector();
+  });
+  document.getElementById('sw-rays').addEventListener('change', (ev) => {
+    state.showRays = ev.target.checked;
+    renderInspector();
+  });
+  document.getElementById('sw-crimson').addEventListener('change', (ev) => {
+    state.crimsonQueens = ev.target.checked;
+    renderApp();
+  });
+  document.getElementById('sw-blood').addEventListener('change', (ev) => {
+    state.bloodFx = ev.target.checked;
+    if (!state.bloodFx) {
+      drops.length = 0;
+      clearBloodCanvases();
+    } else {
+      kickAnim();
+    }
+  });
+  elResetBtn.addEventListener('click', () => {
+    state.rot = 0;
+    state.flipped = false;
+    document.getElementById('sw-flip').checked = false;
+    renderInspector();
+  });
+  elNextBtn.addEventListener('click', (ev) => {
+    state.selected = (state.selected + 1) % 12;
+    const r = elNextBtn.getBoundingClientRect();
+    splash(ev.clientX || (r.left + r.width / 2), ev.clientY || (r.top + r.height / 2), 9);
+    renderApp();
+  });
+
+  document.querySelectorAll('.code-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.codeTab = btn.dataset.tab;
+      renderCodeTab();
+    });
+  });
+
+  // Hover ray isolation on inspector board
+  function updateBoardHover(ev) {
+    const rect = elBigFrame.getBoundingClientRect();
+    const x = ev.clientX - rect.left;
+    const y = ev.clientY - rect.top;
+    const c = Math.floor((x / rect.width) * 8);
+    const r = Math.floor((y / rect.height) * 8);
+    if (c >= 0 && c < 8 && r >= 0 && r < 8) {
+      if (c !== state.hoverCol || r !== state.hoverRow) {
+        state.hoverCol = c;
+        state.hoverRow = r;
+        renderInspector();
+      }
+    }
+  }
+  elBigFrame.addEventListener('pointermove', updateBoardHover);
+  elBigFrame.addEventListener('pointerleave', () => {
+    if (state.hoverCol !== -1 || state.hoverRow !== -1) {
+      state.hoverCol = -1;
+      state.hoverRow = -1;
+      renderInspector();
+    }
+  });
+
+  window.addEventListener('keydown', (ev) => {
+    if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'TEXTAREA') return;
+    if (ev.key === 'ArrowRight') { state.selected = (state.selected + 1) % 12; renderApp(); }
+    else if (ev.key === 'ArrowLeft') { state.selected = (state.selected + 11) % 12; renderApp(); }
+    else if (ev.key === 'r' || ev.key === 'R') { state.rot = (state.rot + 1) % 4; renderInspector(); }
+    else if (ev.key === 'f' || ev.key === 'F') {
+      state.flipped = !state.flipped;
+      document.getElementById('sw-flip').checked = state.flipped;
+      renderInspector();
+    } else if (ev.key === 'b' || ev.key === 'B') {
+      state.bloodFx = !state.bloodFx;
+      document.getElementById('sw-blood').checked = state.bloodFx;
+      if (!state.bloodFx) { drops.length = 0; clearBloodCanvases(); } else { kickAnim(); }
+    }
+  });
+
+  /* ── 7. Interactive Blood Drips & Cursor Droplets (spring physics!) ── */
+  const fxCanvas = document.getElementById('blood-canvas');
+  const fxCtx = fxCanvas.getContext('2d');
+  const dripCanvas = document.getElementById('drip-canvas');
+  const dripCtx = dripCanvas.getContext('2d');
+
+  let fxW = window.innerWidth, fxH = window.innerHeight;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  const DRIP_FRACS = [0.04, 0.10, 0.16, 0.23, 0.30, 0.37, 0.44, 0.51, 0.58, 0.65, 0.72, 0.79, 0.85, 0.91, 0.96];
+  const DRIP_BASE = [16, 30, 12, 24, 14, 28, 17, 26, 13, 21, 31, 14, 23, 18, 25];
+  const DRIP_THICK = [4.4, 6.2, 3.8, 5.2, 4.0, 5.8, 4.4, 5.6, 3.8, 5.0, 6.2, 4.0, 5.2, 4.6, 5.4];
+  const drips = DRIP_FRACS.map((frac, i) => ({
+    frac,
+    baseLen: DRIP_BASE[i],
+    curLen: DRIP_BASE[i],
+    velLen: 0,
+    sway: 0,
+    velSway: 0,
+    thick: DRIP_THICK[i],
+  }));
+
+  const drops = [];
+  const MAX_DROPS = 64;
+  let cursorX = -999, cursorY = -999, cursorIn = false;
+  let lastSpawnX = -999, lastSpawnY = -999;
+  let animId = 0, lastTs = 0;
+
+  function resizeCanvases() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    fxW = window.innerWidth;
+    fxH = window.innerHeight;
+    fxCanvas.width = Math.round(fxW * dpr);
+    fxCanvas.height = Math.round(fxH * dpr);
+    fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const dr = dripCanvas.getBoundingClientRect();
+    dripCanvas.width = Math.max(1, Math.round(dr.width * dpr));
+    dripCanvas.height = Math.max(1, Math.round(dr.height * dpr));
+    dripCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (state.bloodFx) drawDrips();
+  }
+
+  function clearBloodCanvases() {
+    fxCtx.clearRect(0, 0, fxW, fxH);
+    dripCtx.clearRect(0, 0, dripCanvas.width / dpr, dripCanvas.height / dpr);
+  }
+
+  function spawnDrop(x, y, vx, vy, r, life) {
+    if (drops.length >= MAX_DROPS) drops.shift();
+    drops.push({ x, y, vx, vy, r, life, maxLife: life });
+  }
+
+  function splash(x, y, count) {
+    if (!state.bloodFx) return;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * 160;
+      spawnDrop(
+        x, y,
+        Math.cos(a) * spd * 0.75,
+        Math.sin(a) * spd * 0.55 - 55,
+        2.2 + Math.random() * 4.0,
+        0.5 + Math.random() * 0.55
+      );
+    }
+    kickAnim();
+  }
+
+  function drawDrips() {
+    const w = dripCanvas.width / dpr;
+    const h = dripCanvas.height / dpr;
+    dripCtx.clearRect(0, 0, w, h);
+    if (!state.bloodFx) return;
+
+    const topY = 4;
+    // Glossy blood film under header bar
+    dripCtx.strokeStyle = 'rgba(153,27,27,0.72)';
+    dripCtx.lineWidth = 2.4;
+    dripCtx.lineCap = 'round';
+    dripCtx.beginPath();
+    dripCtx.moveTo(10, topY);
+    dripCtx.lineTo(w - 10, topY);
+    dripCtx.stroke();
+
+    for (const d of drips) {
+      const x = 10 + d.frac * (w - 20);
+      const tipX = x + d.sway;
+      const tipY = topY + d.curLen;
+
+      // Ruby stalk
+      dripCtx.strokeStyle = 'rgba(153,27,27,0.94)';
+      dripCtx.lineWidth = d.thick * 0.6;
+      dripCtx.lineCap = 'round';
+      dripCtx.beginPath();
+      dripCtx.moveTo(x, topY);
+      dripCtx.quadraticCurveTo(x + d.sway * 0.35, topY + d.curLen * 0.55, tipX, tipY);
+      dripCtx.stroke();
+
+      // Bulbous glossy tip
+      const r = d.thick * 0.76;
+      const grad = dripCtx.createRadialGradient(tipX - r * 0.25, tipY - r * 0.25, r * 0.1, tipX, tipY, r);
+      grad.addColorStop(0, '#ff6b6b');
+      grad.addColorStop(0.55, '#dc2626');
+      grad.addColorStop(1, '#7f1d1d');
+      dripCtx.fillStyle = grad;
+      dripCtx.beginPath();
+      dripCtx.ellipse(tipX, tipY, r, r * 1.16, 0, 0, Math.PI * 2);
+      dripCtx.fill();
+
+      // Specular glint
+      dripCtx.fillStyle = 'rgba(255,228,230,0.85)';
+      dripCtx.beginPath();
+      dripCtx.arc(tipX - r * 0.28, tipY - r * 0.3, r * 0.24, 0, Math.PI * 2);
+      dripCtx.fill();
+    }
+  }
+
+  function stepFrame(ts) {
+    animId = 0;
+    if (!state.bloodFx) return;
+    const dt = lastTs ? Math.min(0.032, (ts - lastTs) / 1000) : 0.016;
+    lastTs = ts;
+
+    let moving = false;
+    const dripRect = dripCanvas.getBoundingClientRect();
+    const w = dripRect.width;
+
+    // Update spring-coupled hanging drips
+    for (const d of drips) {
+      let targetLen = d.baseLen;
+      let targetSway = 0;
+      if (cursorIn) {
+        const ax = dripRect.left + 10 + d.frac * (w - 20);
+        const ay = dripRect.top + 4 + d.curLen;
+        const dx = cursorX - ax;
+        const dy = cursorY - ay;
+        const distSq = dx * dx + dy * dy;
+        const reach = 145;
+        if (distSq < reach * reach) {
+          const prox = 1 - distSq / (reach * reach);
+          targetLen = d.baseLen + prox * 42;
+          targetSway = Math.max(-62, Math.min(62, dx)) * prox * 0.44;
+        }
+      }
+      const k = 150, damp = 10.5;
+      d.velLen += ((targetLen - d.curLen) * k - d.velLen * damp) * dt;
+      d.curLen += d.velLen * dt;
+      d.velSway += ((targetSway - d.sway) * k - d.velSway * damp) * dt;
+      d.sway += d.velSway * dt;
+      if (Math.abs(targetLen - d.curLen) > 0.08 || Math.abs(targetSway - d.sway) > 0.08 ||
+          Math.abs(d.velLen) > 0.25 || Math.abs(d.velSway) > 0.25) {
+        moving = true;
+      }
+    }
+    drawDrips();
+
+    // Update dynamic cursor/splash droplets
+    fxCtx.clearRect(0, 0, fxW, fxH);
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const p = drops[i];
+      p.life -= dt;
+      if (p.life <= 0 || p.y > fxH + 30) { drops.splice(i, 1); continue; }
+      p.vy += 420 * dt;
+      p.vx *= 0.985;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      const a = Math.max(0, Math.min(1, p.life / p.maxLife));
+      const r = p.r * (0.35 + 0.65 * a);
+      // Liquid velocity tail
+      fxCtx.strokeStyle = `rgba(220,38,38,${(a * 0.9).toFixed(3)})`;
+      fxCtx.lineWidth = r * 2;
+      fxCtx.lineCap = 'round';
+      fxCtx.beginPath();
+      fxCtx.moveTo(p.x - p.vx * 0.018, p.y - p.vy * 0.018);
+      fxCtx.lineTo(p.x, p.y);
+      fxCtx.stroke();
+      // Specular glint
+      fxCtx.fillStyle = `rgba(254,202,202,${(a * 0.85).toFixed(3)})`;
+      fxCtx.beginPath();
+      fxCtx.arc(p.x - r * 0.28, p.y - r * 0.28, r * 0.32, 0, Math.PI * 2);
+      fxCtx.fill();
+      moving = true;
+    }
+
+    if (moving) {
+      animId = requestAnimationFrame(stepFrame);
+    } else {
+      lastTs = 0;
+    }
+  }
+
+  function kickAnim() {
+    if (!animId && state.bloodFx) animId = requestAnimationFrame(stepFrame);
+  }
+
+  window.addEventListener('pointermove', (ev) => {
+    cursorX = ev.clientX;
+    cursorY = ev.clientY;
+    cursorIn = true;
+    if (state.bloodFx) {
+      const dx = cursorX - lastSpawnX;
+      const dy = cursorY - lastSpawnY;
+      if (dx * dx + dy * dy >= 220) {
+        lastSpawnX = cursorX;
+        lastSpawnY = cursorY;
+        spawnDrop(cursorX, cursorY, (Math.random() - 0.5) * 34, 8 + Math.random() * 24, 2.0 + Math.random() * 2.8, 0.55 + Math.random() * 0.4);
+      }
+      kickAnim();
+    }
+  });
+  window.addEventListener('pointerleave', () => {
+    cursorIn = false;
+    kickAnim();
+  });
+  window.addEventListener('resize', resizeCanvases);
+
+  // Boot
+  renderI18n();
+  renderApp();
+  resizeCanvases();
+})();
+</script>
+</body>
+</html>
